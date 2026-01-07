@@ -83,5 +83,29 @@ class TransactionService {
     }
     return categoryMap;
   }
+
+  Future<double> getMonthlyExpense(DateTime month) async {
+    final transactions = await getTransactionsByType(TransactionType.expense);
+    double total = 0.0;
+    for (var transaction in transactions) {
+      if (transaction.date.year == month.year &&
+          transaction.date.month == month.month) {
+        total += transaction.amount;
+      }
+    }
+    return total;
+  }
+
+  Future<double> getMonthlyIncome(DateTime month) async {
+    final transactions = await getTransactionsByType(TransactionType.income);
+    double total = 0.0;
+    for (var transaction in transactions) {
+      if (transaction.date.year == month.year &&
+          transaction.date.month == month.month) {
+        total += transaction.amount;
+      }
+    }
+    return total;
+  }
 }
 

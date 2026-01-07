@@ -42,6 +42,21 @@ class Transaction {
       note: json['note'],
     );
   }
+
+  // Factory untuk membaca dari Supabase (format snake_case dan type string)
+  factory Transaction.fromJsonSupabase(Map<String, dynamic> json) {
+    return Transaction(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      amount: (json['amount'] as num).toDouble(),
+      date: DateTime.parse(json['date'] as String),
+      category: json['category'] as String,
+      type: (json['type'] as String) == 'income'
+          ? TransactionType.income
+          : TransactionType.expense,
+      note: json['note'] as String?,
+    );
+  }
 }
 
 enum TransactionType {

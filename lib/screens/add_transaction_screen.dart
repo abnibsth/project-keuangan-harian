@@ -1,10 +1,41 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../providers/transaction_provider.dart';
 import '../theme/app_theme.dart';
 import '../models/transaction.dart';
 import '../models/category.dart';
+
+class _RupiahInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    // Allow empty value
+    if (newValue.text.isEmpty) {
+      return newValue;
+    }
+    
+    // Only allow digits
+    final digitsOnly = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
+    if (digitsOnly.isEmpty) {
+      return const TextEditingValue(text: '');
+    }
+    
+    // Format with thousand separator
+    final number = int.tryParse(digitsOnly) ?? 0;
+    final formatted = NumberFormat('#,###', 'id_ID').format(number);
+    
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(
+        offset: formatted.length,
+      ),
+    );
+  }
+}
 
 class AddTransactionScreen extends StatefulWidget {
   final Transaction? transaction;
@@ -33,7 +64,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     if (isEditing) {
       final t = widget.transaction!;
       _titleController.text = t.title;
-      _amountController.text = t.amount.toString();
+      _amountController.text = _formatCurrency(t.amount.toString());
       _noteController.text = t.note ?? '';
       _selectedType = t.type;
       _selectedDate = t.date;
@@ -44,6 +75,23 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     } else {
       _selectedCategory = expenseCategories.first;
     }
+  }
+
+  String _formatCurrency(String value) {
+    if (value.isEmpty) return '';
+    // Remove all non-digit characters
+    final digitsOnly = value.replaceAll(RegExp(r'[^\d]'), '');
+    if (digitsOnly.isEmpty) return '';
+    
+    // Parse to number and format with thousand separator
+    final number = int.tryParse(digitsOnly) ?? 0;
+    return NumberFormat('#,###', 'id_ID').format(number);
+  }
+
+  double _parseAmount(String value) {
+    // Remove all non-digit characters
+    final digitsOnly = value.replaceAll(RegExp(r'[^\d]'), '');
+    return double.tryParse(digitsOnly) ?? 0.0;
   }
 
   @override
@@ -68,14 +116,16 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     }
   }
 
-  void _saveTransaction() {
+  Future<void> _saveTransaction() async {
     if (_formKey.currentState!.validate() && _selectedCategory != null) {
+      final amount = _parseAmount(_amountController.text);
+      
       final transaction = Transaction(
         id: isEditing
             ? widget.transaction!.id
             : DateTime.now().millisecondsSinceEpoch.toString(),
         title: _titleController.text.trim(),
-        amount: double.parse(_amountController.text),
+        amount: amount,
         date: _selectedDate,
         category: _selectedCategory!.name,
         type: _selectedType,
@@ -86,19 +136,49 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
       final provider = context.read<TransactionProvider>();
       if (isEditing) {
-        provider.updateTransaction(transaction);
+        await provider.updateTransaction(transaction);
       } else {
-        provider.addTransaction(transaction);
+        await provider.addTransaction(transaction);
+        
+        // Check expense reminder untuk transaksi pengeluaran bulan ini
+        if (_selectedType == TransactionType.expense && 
+            _selectedDate.year == DateTime.now().year &&
+            _selectedDate.month == DateTime.now().month) {
+          final monthlyExpense = await provider.getMonthlyExpense(DateTime.now());
+          final monthlyIncome = await provider.getMonthlyIncome(DateTime.now());
+          
+          if (monthlyIncome > 0) {
+            final expensePercentage = (monthlyExpense / monthlyIncome) * 100;
+            if (expensePercentage > 70 && context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    expensePercentage > 90
+                        ? '⚠️ Pengeluaran bulan ini sudah ${expensePercentage.toStringAsFixed(0)}% dari pemasukan!'
+                        : '⚠️ Pengeluaran bulan ini sudah ${expensePercentage.toStringAsFixed(0)}% dari pemasukan.',
+                  ),
+                  backgroundColor: expensePercentage > 90 
+                      ? AppTheme.expenseColor 
+                      : AppTheme.warningColor,
+                  duration: const Duration(seconds: 4),
+                ),
+              );
+            }
+          }
+        }
       }
 
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(isEditing
-              ? 'Transaksi diperbarui'
-              : 'Transaksi ditambahkan'),
-        ),
-      );
+      if (context.mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(isEditing
+                ? 'Transaksi diperbarui'
+                : 'Transaksi ditambahkan'),
+            backgroundColor: AppTheme.primaryColor,
+          ),
+        );
+      }
     }
   }
 
@@ -213,18 +293,28 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   Widget _buildAmountField() {
     return TextFormField(
       controller: _amountController,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         labelText: 'Jumlah',
         hintText: '0',
-        prefixIcon: Icon(Icons.attach_money),
+        prefixIcon: const Icon(Icons.monetization_on),
+        prefixText: 'Rp ',
+        prefixStyle: const TextStyle(
+          color: AppTheme.textPrimary,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
       ),
       keyboardType: TextInputType.number,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        _RupiahInputFormatter(),
+      ],
       validator: (value) {
         if (value == null || value.trim().isEmpty) {
           return 'Jumlah tidak boleh kosong';
         }
-        final amount = double.tryParse(value);
-        if (amount == null || amount <= 0) {
+        final amount = _parseAmount(value);
+        if (amount <= 0) {
           return 'Jumlah harus lebih dari 0';
         }
         return null;

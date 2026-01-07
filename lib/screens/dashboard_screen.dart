@@ -8,6 +8,7 @@ import 'add_transaction_screen.dart';
 import 'transactions_screen.dart';
 import 'statistics_screen.dart';
 import 'profile_screen.dart';
+import 'savings_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -23,6 +24,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     const DashboardContent(),
     const TransactionsScreen(),
     const StatisticsScreen(),
+    const SavingsScreen(),
     const ProfileScreen(),
   ];
 
@@ -50,8 +52,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         unselectedItemColor: AppTheme.textSecondary,
         items: const [
           BottomNavigationBarItem(
-            icon: Icon(Icons.dashboard),
-            label: 'Dashboard',
+            icon: Icon(Icons.home),
+            label: 'Home',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.list),
@@ -62,25 +64,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
             label: 'Statistik',
           ),
           BottomNavigationBarItem(
+            icon: Icon(Icons.savings),
+            label: 'Tabungan',
+          ),
+          BottomNavigationBarItem(
             icon: Icon(Icons.person),
             label: 'Profil',
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const AddTransactionScreen(),
+      floatingActionButton: _currentIndex == 3
+          ? null // Tidak tampilkan FAB di tab Tabungan (index 3)
+          : FloatingActionButton(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const AddTransactionScreen(),
+                  ),
+                ).then((_) {
+                  context.read<TransactionProvider>().loadTransactions();
+                });
+              },
+              backgroundColor: AppTheme.primaryColor,
+              child: const Icon(Icons.add, color: Colors.white),
             ),
-          ).then((_) {
-            context.read<TransactionProvider>().loadTransactions();
-          });
-        },
-        backgroundColor: AppTheme.primaryColor,
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
     );
   }
 }
@@ -103,6 +111,8 @@ class DashboardContent extends StatelessWidget {
             children: [
               const SizedBox(height: 40),
               _buildHeader(context),
+              const SizedBox(height: 24),
+              _buildExpenseReminder(context, provider),
               const SizedBox(height: 24),
               _buildBalanceCard(context, provider),
               const SizedBox(height: 24),
@@ -153,6 +163,99 @@ class DashboardContent extends StatelessWidget {
     );
   }
 
+  Widget _buildExpenseReminder(BuildContext context, TransactionProvider provider) {
+    final now = DateTime.now();
+    return FutureBuilder<Map<String, double>>(
+      future: Future.wait([
+        provider.getMonthlyExpense(now),
+        provider.getMonthlyIncome(now),
+      ]).then((values) => {
+        'expense': values[0],
+        'income': values[1],
+      }),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const SizedBox.shrink();
+        
+        final expense = snapshot.data!['expense'] ?? 0.0;
+        final income = snapshot.data!['income'] ?? 0.0;
+        
+        // Reminder jika pengeluaran > 70% dari pemasukan atau pengeluaran > 1 juta
+        final expensePercentage = income > 0 ? (expense / income) * 100 : 0;
+        final shouldShowReminder = expensePercentage > 70 || expense > 1000000;
+        
+        if (!shouldShowReminder) return const SizedBox.shrink();
+        
+        String reminderMessage;
+        Color reminderColor;
+        
+        if (expensePercentage > 90) {
+          reminderMessage = 'Pengeluaran bulan ini sudah ${expensePercentage.toStringAsFixed(0)}% dari pemasukan! Hati-hati dengan pengeluaran.';
+          reminderColor = AppTheme.expenseColor;
+        } else if (expensePercentage > 70) {
+          reminderMessage = 'Pengeluaran bulan ini sudah ${expensePercentage.toStringAsFixed(0)}% dari pemasukan. Perhatikan pengeluaran Anda.';
+          reminderColor = AppTheme.warningColor;
+        } else if (expense > 1000000) {
+          reminderMessage = 'Pengeluaran bulan ini sudah lebih dari Rp 1.000.000. Perhatikan pengeluaran Anda.';
+          reminderColor = AppTheme.warningColor;
+        } else {
+          return const SizedBox.shrink();
+        }
+        
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: reminderColor.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: reminderColor.withOpacity(0.3),
+              width: 1.5,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: reminderColor.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.warning_rounded,
+                  color: reminderColor,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Reminder',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: reminderColor,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      reminderMessage,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildBalanceCard(BuildContext context, TransactionProvider provider) {
     return FutureBuilder<double>(
       future: provider.getBalance(),
@@ -162,11 +265,7 @@ class DashboardContent extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [AppTheme.primaryColor, AppTheme.secondaryColor],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+            gradient: AppTheme.primaryGradient,
             borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
@@ -237,15 +336,26 @@ class DashboardContent extends StatelessWidget {
   Widget _buildSummaryCard(BuildContext context, String title, double amount,
       Color color, IconData icon) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          colors: [
+            color.withOpacity(0.1),
+            color.withOpacity(0.05),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: color.withOpacity(0.2),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: color.withOpacity(0.1),
             blurRadius: 10,
-            offset: const Offset(0, 2),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -255,12 +365,12 @@ class DashboardContent extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
+                  color: color.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, color: color, size: 20),
+                child: Icon(icon, color: color, size: 22),
               ),
               const SizedBox(width: 8),
               Text(
@@ -353,11 +463,16 @@ class DashboardContent extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.grey.withOpacity(0.1),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 5,
+            color: (isIncome ? AppTheme.incomeColor : AppTheme.expenseColor)
+                .withOpacity(0.08),
+            blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
@@ -365,18 +480,29 @@ class DashboardContent extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 52,
+            height: 52,
             decoration: BoxDecoration(
-              color: (isIncome
-                      ? AppTheme.incomeColor
-                      : AppTheme.expenseColor)
-                  .withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+              gradient: LinearGradient(
+                colors: [
+                  (isIncome
+                          ? AppTheme.incomeColor
+                          : AppTheme.expenseColor)
+                      .withOpacity(0.2),
+                  (isIncome
+                          ? AppTheme.incomeColor
+                          : AppTheme.expenseColor)
+                      .withOpacity(0.1),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(
-              isIncome ? Icons.arrow_upward : Icons.arrow_downward,
+              isIncome ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
               color: isIncome ? AppTheme.incomeColor : AppTheme.expenseColor,
+              size: 24,
             ),
           ),
           const SizedBox(width: 16),

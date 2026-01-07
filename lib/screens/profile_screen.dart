@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
+import '../providers/auth_provider.dart';
+import 'login_screen.dart';
+import 'settings_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final authProvider = context.watch<AuthProvider>();
+    
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profil'),
@@ -14,7 +20,7 @@ class ProfileScreen extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 24),
-            _buildProfileHeader(),
+            _buildProfileHeader(context, authProvider),
             const SizedBox(height: 32),
             _buildMenuItems(context),
           ],
@@ -23,7 +29,10 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildProfileHeader() {
+  Widget _buildProfileHeader(BuildContext context, AuthProvider authProvider) {
+    final userName = authProvider.userName ?? 'Pengguna';
+    final userEmail = authProvider.userEmail ?? 'user@example.com';
+    
     return Column(
       children: [
         CircleAvatar(
@@ -36,9 +45,9 @@ class ProfileScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        const Text(
-          'Pengguna',
-          style: TextStyle(
+        Text(
+          userName,
+          style: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.bold,
             color: AppTheme.textPrimary,
@@ -46,7 +55,7 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          'user@example.com',
+          userEmail,
           style: TextStyle(
             fontSize: 14,
             color: AppTheme.textSecondary,
@@ -66,7 +75,12 @@ class ProfileScreen extends StatelessWidget {
             icon: Icons.settings,
             title: 'Pengaturan',
             onTap: () {
-              // TODO: Implement settings
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const SettingsScreen(),
+                ),
+              );
             },
           ),
           _buildMenuItem(
@@ -103,8 +117,38 @@ class ProfileScreen extends StatelessWidget {
             context,
             icon: Icons.logout,
             title: 'Keluar',
-            onTap: () {
-              // TODO: Implement logout
+            onTap: () async {
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Konfirmasi'),
+                  content: const Text('Apakah Anda yakin ingin keluar?'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Batal'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.expenseColor,
+                      ),
+                      child: const Text('Keluar'),
+                    ),
+                  ],
+                ),
+              );
+
+              if (confirm == true && context.mounted) {
+                final authProvider = context.read<AuthProvider>();
+                await authProvider.logout();
+                if (context.mounted) {
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    (route) => false,
+                  );
+                }
+              }
             },
             isDestructive: true,
           ),

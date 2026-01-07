@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 import '../models/transaction.dart';
-import '../services/transaction_service.dart';
+import '../services/transaction_service_supabase.dart';
 
 class TransactionProvider with ChangeNotifier {
-  final TransactionService _service = TransactionService();
+  final TransactionServiceSupabase _service = TransactionServiceSupabase();
   List<Transaction> _transactions = [];
   bool _isLoading = false;
 
@@ -47,6 +47,14 @@ class TransactionProvider with ChangeNotifier {
 
   Future<Map<String, double>> getExpensesByCategory() async {
     return await _service.getExpensesByCategory();
+  }
+
+  Future<double> getMonthlyExpense(DateTime month) async {
+    return await _service.getMonthlyExpense(month);
+  }
+
+  Future<double> getMonthlyIncome(DateTime month) async {
+    return await _service.getMonthlyIncome(month);
   }
 }
 
